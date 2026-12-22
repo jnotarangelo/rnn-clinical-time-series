@@ -1,0 +1,26 @@
+[project]
+name = "rnn-clinical-time-series"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "Julien Notarangelo", email = "346792374+jnotarangelo@users.noreply.github.com" }
+]
+requires-python = ">=3.11"
+dependencies = [
+    "jupyter>=1.1.1",
+    "matplotlib>=3.11.2",
+    "numpy<2",
+    "pandas>=2.3.3",
+    "seaborn>=0.13.2",
+    "tensorboard>=2.22.0",
+    "torch==2.2.2",
+    "tqdm>=4.70.2",
+]
+
+[project.scripts]
+rnn-clinical-time-series = "rnn_clinical_time_series:main"
+
+[build-system]
+requires = ["uv_build>=0.13.9,<0.14.0"]
+build-backend = "uv_build"
