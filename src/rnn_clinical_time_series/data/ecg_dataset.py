@@ -1,8 +1,9 @@
 import numpy as np
 import torch
 from torch.utils.data import Dataset
+from torch.nn.utils.rnn import pad_sequence
 
-from rnn_clinical_time_series.data.af_classification import (
+from rnn_clinical_time_series.data.ecg_recording_loader import (
     LABEL_TO_ID,
     load_labels,
     load_recording,
@@ -25,9 +26,6 @@ class ECGDataset(Dataset):
 
 def collate_fn(batch):
     signals, labels = zip(*batch)
-    len_signals = [len(signals[idx]) for idx in range(len(signals))]
-    max_len = max(len_signals)
-    padding = np.zeros((len(batch), max_len), dtype=np.float32)
-    for idx in range(len(signals)):
-        padding[idx, :len_signals[idx]] = signals[idx]
-    return torch.tensor(padding, dtype=torch.float32), torch.tensor(labels, dtype=torch.long), torch.tensor(len_signals, dtype=torch.long)
+    lengths = torch.tensor([len(s) for s in signals])
+    padded = pad_sequence([torch.from_numpy(s) for s in signals], batch_first=True, padding_value=0)
+    return padded, torch.tensor(labels), lengths
