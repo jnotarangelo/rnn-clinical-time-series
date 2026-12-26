@@ -1,12 +1,9 @@
 from sklearn.model_selection import train_test_split
 
 from rnn_clinical_time_series.utils.seed import set_seed, DEFAULT_SEED
-from rnn_clinical_time_series.data.ecg_recording_loader import CLASSES, load_labels, PROJECT_ROOT
+from rnn_clinical_time_series.data.ecg_recording_loader import PROJECT_ROOT
 
 PROCESSED_DIR = PROJECT_ROOT / "data" / "processed"
-PROCESSED_DIR.mkdir(parents=True, exist_ok=True)
-
-generator = set_seed()
 
 def stratified_split(labels: dict[str, str]) -> tuple[list[str], list[str], list[str], list[str], list[str], list[str]]:
     """
@@ -31,6 +28,7 @@ def save_ids(name: str, ids: list[str]) -> None:
     :param ids: list of ids
     :return: None
     """
+    PROCESSED_DIR.mkdir(parents=True, exist_ok=True)
     (PROCESSED_DIR / name).write_text("\n".join(ids))
 
 def load_ids(name: str) -> list[str]:
