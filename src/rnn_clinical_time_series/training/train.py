@@ -1,0 +1,135 @@
+from pathlib import Path
+import torch
+from torch.utils.data import DataLoader
+from torch.utils.tensorboard import SummaryWriter
+from torch import nn
+from tqdm import tqdm
+
+from rnn_clinical_time_series.utils.seed import set_seed, DEFAULT_SEED
+from rnn_clinical_time_series.utils.training_utils import get_device, make_run_name, save_checkpoint
+from rnn_clinical_time_series.training.metrics import metrics_from_predictions
+from rnn_clinical_time_series.data.ecg_recording_loader import load_labels
+from rnn_clinical_time_series.data.ecg_dataset import ECGDataset, collate_fn
+from rnn_clinical_time_series.utils.split import stratified_split, save_ids
+from rnn_clinical_time_series.models.vanilla_rnn import VanillaRNN
+
+##-- Main --##
+
+def main() -> None:
+    seed = DEFAULT_SEED
+    generator = set_seed(seed)
+    device = get_device()
+    labels = load_labels()
+    X_train, X_val, X_test, y_train, y_val, y_test = stratified_split(labels)
+    save_ids("split_train.txt", X_train)
+    save_ids("split_val.txt", X_val)
+    save_ids("split_test.txt", X_test)
+    train_loader = DataLoader(ECGDataset(X_train, labels), batch_size=32, shuffle=True, collate_fn=collate_fn, generator=generator, num_workers=4, prefetch_factor=2, persistent_workers=True,)
+    val_loader = DataLoader(ECGDataset(X_val, labels), batch_size=32, shuffle=False, collate_fn=collate_fn, num_workers=4, prefetch_factor=2, persistent_workers=True,)
+    model = VanillaRNN(hidden_size=64)
+    epochs = 5
+    lr = 1e-3
+    optimizer = torch.optim.Adam(model.parameters(), lr=lr)
+    run_name = make_run_name(model_name=model.name, hidden_size=model.hidden_size, num_layers=model.num_layers,
+                             lr=optimizer.param_groups[0]["lr"], seed=seed)
+    train(model, train_loader, val_loader, epochs=epochs, run_name=run_name, log_dir="runs/test", device=device, optimizer=optimizer)
+
+##-- Train --##
+
+def train(
+    model,
+    train_loader,
+    val_loader,
+    optimizer,
+    epochs,
+    run_name: str,
+    log_dir="runs",
+    checkpoint_dir="checkpoints",
+    device=None,
+    eval_every=1,
+    checkpoint_every=20,
+):
+
+# Initiating run and metrics logged during the training
+    writer = SummaryWriter(log_dir=str(Path(log_dir) / run_name))
+    history = {
+        "train_loss": [], "train_f1_macro": [], "train_bal_acc": [],
+        "val_epoch": [], "val_loss": [], "val_f1_macro": [], "val_bal_acc": [],
+    }
+    Path(checkpoint_dir).mkdir(parents=True, exist_ok=True)
+
+    start_epoch = 0
+    best_f1 = 0.0
+
+    loss = nn.CrossEntropyLoss()
+
+    model.to(device)
+
+    for epoch in tqdm(range(start_epoch, epochs)):
+    # --- Training phase ---
+        model.train()
+        cumloss, count = 0, 0
+        preds, targets = [], []
+        for signals, labels, lengths in train_loader:
+            signals, labels = signals.to(device), labels.to(device)
+            optimizer.zero_grad()
+            output = model(signals, lengths)
+            l = loss(output, labels)
+            l.backward()
+            optimizer.step()
+            cumloss += l.item() * len(signals)
+            preds.append(output.argmax(dim=1))
+            targets.append(labels)
+            count += len(signals)
+
+        train_loss = (cumloss / count).item()
+        m = metrics_from_predictions(torch.cat(preds), torch.cat(targets))
+        writer.add_scalar("Loss/train", train_loss, epoch)
+        writer.add_scalar("F1Macro/train", m["f1_macro"], epoch)
+        writer.add_scalar("BalancedAccuracy/train", m["balanced_accuracy"], epoch)
+        history["train_loss"].append(train_loss)
+        history["train_f1_macro"].append(m["f1_macro"])
+        history["train_bal_acc"].append(m["balanced_accuracy"])
+
+
+    # --- Periodic evaluation on the validation set ---
+        if epoch % eval_every == 0 or epoch == epochs - 1:
+            model.eval()
+            with torch.no_grad():
+                cumloss, count = 0, 0
+                preds, targets = [], []
+                for signals, labels, lengths in val_loader:
+                    signals, labels = signals.to(device), labels.to(device)
+                    output = model(signals, lengths)
+                    l = loss(output, labels)
+                    cumloss += l.item() * len(signals)
+                    preds.append(output.argmax(dim=1))
+                    targets.append(labels)
+                    count += len(signals)
+
+            val_loss = (cumloss / count).item()
+            m = metrics_from_predictions(torch.cat(preds), torch.cat(targets))
+            writer.add_scalar("Loss/val", val_loss, epoch)
+            writer.add_scalar("F1Macro/val", m["f1_macro"], epoch)
+            writer.add_scalar("BalancedAccuracy/val", m["balanced_accuracy"], epoch)
+            history["val_epoch"].append(epoch)
+            history["val_loss"].append(val_loss)
+            history["val_f1_macro"].append(m["f1_macro"])
+            history["val_bal_acc"].append(m["balanced_accuracy"])
+
+            # Best model so far (validation f1 macro)
+            if m["f1_macro"] > best_f1:
+                best_f1 = m["f1_macro"]
+                save_checkpoint(Path(checkpoint_dir) / f"{run_name}" / "best.pt", model, optimizer, epoch, history, run_name, best_f1)
+
+        # --- Periodic checkpoint (latest state, used to resume) ---
+        if epoch % checkpoint_every == 0 or epoch == epochs - 1:
+            save_checkpoint(Path(checkpoint_dir) / f"{run_name}" / "last.pt", model, optimizer, epoch, history, run_name, best_f1)
+
+    writer.close()
+    history["run_name"] = run_name
+
+    return history
+
+if __name__ == "__main__":
+    main()
