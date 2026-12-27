@@ -18,8 +18,8 @@ class ECGDataset(Dataset):
     def __len__(self) -> int:
         return len(self.record_ids)
 
-    def __getitem__(self, idx: int):
-        record_id = self.record_ids[idx]
+    def __getitem__(self, index: int):
+        record_id = self.record_ids[index]
         signal, fs, label = load_recording(record_id, self.labels)
         label_id = LABEL_TO_ID[label]
         return signal, label_id
