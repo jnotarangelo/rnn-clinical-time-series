@@ -13,11 +13,12 @@ def get_device() -> torch.device:
     return torch.device("cpu")
 
 
-def make_run_name(model: nn.Module, run_name: str | None = None) -> str:
-    """Default run name: <model.name>_<timestamp>, easy to spot in TensorBoard."""
-    if run_name is None:
-        run_name = f"{model.name}_{datetime.now():%Y%m%d-%H%M%S}"
-    return run_name
+def make_run_name(model_name: str, hidden_size: int, num_layers: int,
+                  lr: float, seed: int, with_timestamp: bool = True) -> str:
+    name = f"{model_name}_h{hidden_size}_l{num_layers}_lr{lr}_s{seed}"
+    if with_timestamp:
+        name += f"_{datetime.now():%Y%m%d-%H%M%S}"
+    return name
 
 
 def save_model(model: nn.Module, path: str | Path) -> None:
