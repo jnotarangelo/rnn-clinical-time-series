@@ -233,3 +233,7 @@ Mistral_Vibe
 
 # MacOS
 .DS_Store
+
+# Tensorboard runs and checkpoints
+/runs/
+/checkpoints/
