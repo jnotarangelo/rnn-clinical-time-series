@@ -17,9 +17,11 @@ from rnn_clinical_time_series.models.vanilla_rnn import VanillaRNN
 ##-- Main --##
 
 def main() -> None:
+    torch.set_num_threads(10)
     seed = DEFAULT_SEED
     generator = set_seed(seed)
     device = get_device()
+
     labels = load_labels()
     X_train, X_val, X_test, y_train, y_val, y_test = stratified_split(labels)
     save_ids("split_train.txt", X_train)
@@ -28,16 +30,17 @@ def main() -> None:
 
     DOWNSAMPLE_FACTOR = 3 # 300 Hz -> 100 Hz: 3x less compute, QRS still ~10 samples wide
     MAX_LEN = 1000        # samples at 100 Hz = 10 s of signal kept per recording
-    train_loader = DataLoader(ECGDataset(X_train, labels, downsample_factor=DOWNSAMPLE_FACTOR), batch_size=32, shuffle=True, collate_fn=partial(collate_fn, max_len=MAX_LEN), generator=generator)
-    val_loader = DataLoader(ECGDataset(X_val, labels, downsample_factor=DOWNSAMPLE_FACTOR), batch_size=32, shuffle=False, collate_fn=partial(collate_fn, max_len=MAX_LEN))
+    batch_size = 64
+    train_loader = DataLoader(ECGDataset(X_train, labels, downsample_factor=DOWNSAMPLE_FACTOR), batch_size=batch_size, shuffle=True, collate_fn=partial(collate_fn, max_len=MAX_LEN), generator=generator)
+    val_loader = DataLoader(ECGDataset(X_val, labels, downsample_factor=DOWNSAMPLE_FACTOR), batch_size=batch_size, shuffle=False, collate_fn=partial(collate_fn, max_len=MAX_LEN))
 
     model = VanillaRNN(hidden_size=64)
-    epochs = 500
+    epochs = 250
     lr = 3e-3
     optimizer = torch.optim.Adam(model.parameters(), lr=lr)
     run_name = make_run_name(model_name=model.name, hidden_size=model.hidden_size, num_layers=model.num_layers,
                              lr=optimizer.param_groups[0]["lr"], seed=seed)
-    train(model, train_loader, val_loader, epochs=epochs, run_name=run_name, log_dir="runs/test", device=device, optimizer=optimizer)
+    train(model, train_loader, val_loader, epochs=epochs, run_name=run_name, log_dir="runs/many-to-one_RNN", device=device, optimizer=optimizer)
 
 ##-- Train --##
 
