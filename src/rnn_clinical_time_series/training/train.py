@@ -28,7 +28,6 @@ def main() -> None:
     save_ids("split_train.txt", X_train)
     save_ids("split_val.txt", X_val)
     save_ids("split_test.txt", X_test)
-    X_train = X_train[:64]
 
     DOWNSAMPLE_FACTOR = 3 # 300 Hz -> 100 Hz: 3x less compute, QRS still ~10 samples wide
     MAX_LEN = 1000        # samples at 100 Hz = 10 s of signal kept per recording
@@ -38,13 +37,13 @@ def main() -> None:
 
     model_class = LSTMClassifier  # Use VanillaRNN for the baseline
     model = model_class(hidden_size=64, num_layers=1)
-    epochs = 2 #250
+    epochs = 250
     lr = 3e-3
     optimizer = torch.optim.Adam(model.parameters(), lr=lr)
     run_name = make_run_name(model_name=model.name, hidden_size=model.hidden_size, num_layers=model.num_layers,
                              lr=optimizer.param_groups[0]["lr"], seed=seed)
-    train(model, train_loader, val_loader, epochs=epochs, run_name=run_name, log_dir="runs/test", device=device, optimizer=optimizer)
-    #many-to-one_RNN
+    train(model, train_loader, val_loader, epochs=epochs, run_name=run_name, log_dir="runs/many-to-one_RNN", device=device, optimizer=optimizer)
+
 ##-- Train --##
 
 def train(
