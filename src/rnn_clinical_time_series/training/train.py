@@ -4,6 +4,7 @@ from torch.utils.data import DataLoader
 from torch.utils.tensorboard import SummaryWriter
 from torch import nn
 from tqdm import tqdm
+from functools import partial
 
 from rnn_clinical_time_series.utils.seed import set_seed, DEFAULT_SEED
 from rnn_clinical_time_series.utils.training_utils import get_device, make_run_name, save_checkpoint
@@ -24,11 +25,15 @@ def main() -> None:
     save_ids("split_train.txt", X_train)
     save_ids("split_val.txt", X_val)
     save_ids("split_test.txt", X_test)
-    train_loader = DataLoader(ECGDataset(X_train, labels), batch_size=32, shuffle=True, collate_fn=collate_fn, generator=generator, num_workers=4, prefetch_factor=2, persistent_workers=True,)
-    val_loader = DataLoader(ECGDataset(X_val, labels), batch_size=32, shuffle=False, collate_fn=collate_fn, num_workers=4, prefetch_factor=2, persistent_workers=True,)
+
+    DOWNSAMPLE_FACTOR = 3 # 300 Hz -> 100 Hz: 3x less compute, QRS still ~10 samples wide
+    MAX_LEN = 1000        # samples at 100 Hz = 10 s of signal kept per recording
+    train_loader = DataLoader(ECGDataset(X_train, labels, downsample_factor=DOWNSAMPLE_FACTOR), batch_size=32, shuffle=True, collate_fn=partial(collate_fn, max_len=MAX_LEN), generator=generator)
+    val_loader = DataLoader(ECGDataset(X_val, labels, downsample_factor=DOWNSAMPLE_FACTOR), batch_size=32, shuffle=False, collate_fn=partial(collate_fn, max_len=MAX_LEN))
+
     model = VanillaRNN(hidden_size=64)
-    epochs = 5
-    lr = 1e-3
+    epochs = 500
+    lr = 3e-3
     optimizer = torch.optim.Adam(model.parameters(), lr=lr)
     run_name = make_run_name(model_name=model.name, hidden_size=model.hidden_size, num_layers=model.num_layers,
                              lr=optimizer.param_groups[0]["lr"], seed=seed)
@@ -82,7 +87,7 @@ def train(
             targets.append(labels)
             count += len(signals)
 
-        train_loss = (cumloss / count).item()
+        train_loss = (cumloss / count)
         m = metrics_from_predictions(torch.cat(preds), torch.cat(targets))
         writer.add_scalar("Loss/train", train_loss, epoch)
         writer.add_scalar("F1Macro/train", m["f1_macro"], epoch)
@@ -107,7 +112,7 @@ def train(
                     targets.append(labels)
                     count += len(signals)
 
-            val_loss = (cumloss / count).item()
+            val_loss = (cumloss / count)
             m = metrics_from_predictions(torch.cat(preds), torch.cat(targets))
             writer.add_scalar("Loss/val", val_loss, epoch)
             writer.add_scalar("F1Macro/val", m["f1_macro"], epoch)
