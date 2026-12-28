@@ -18,7 +18,7 @@ from rnn_clinical_time_series.models.lstm import LSTMClassifier
 ##-- Main --##
 
 def main() -> None:
-    torch.set_num_threads(10)
+    torch.set_num_threads(8)
     seed = DEFAULT_SEED
     generator = set_seed(seed)
     device = get_device()
@@ -30,15 +30,15 @@ def main() -> None:
     save_ids("split_test.txt", X_test)
 
     DOWNSAMPLE_FACTOR = 3 # 300 Hz -> 100 Hz: 3x less compute, QRS still ~10 samples wide
-    MAX_LEN = 1000        # samples at 100 Hz = 10 s of signal kept per recording
+    MAX_LEN = 250         # samples at 100 Hz = 10 s of signal kept per recording
     batch_size = 64
     train_loader = DataLoader(ECGDataset(X_train, labels, downsample_factor=DOWNSAMPLE_FACTOR), batch_size=batch_size, shuffle=True, collate_fn=partial(collate_fn, max_len=MAX_LEN), generator=generator)
     val_loader = DataLoader(ECGDataset(X_val, labels, downsample_factor=DOWNSAMPLE_FACTOR), batch_size=batch_size, shuffle=False, collate_fn=partial(collate_fn, max_len=MAX_LEN))
 
     model_class = LSTMClassifier  # Use VanillaRNN for the baseline
-    model = model_class(hidden_size=64, num_layers=1)
-    epochs = 250
-    lr = 3e-3
+    model = model_class(hidden_size=32, num_layers=1)
+    epochs = 5
+    lr = 3e-4
     optimizer = torch.optim.Adam(model.parameters(), lr=lr)
     run_name = make_run_name(model_name=model.name, hidden_size=model.hidden_size, num_layers=model.num_layers,
                              lr=optimizer.param_groups[0]["lr"], seed=seed)
@@ -86,6 +86,7 @@ def train(
             output = model(signals, lengths)
             l = loss(output, labels)
             l.backward()
+            torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0) # Clipping to avoid exploding gradient
             optimizer.step()
             cumloss += l.item() * len(signals)
             preds.append(output.argmax(dim=1))
