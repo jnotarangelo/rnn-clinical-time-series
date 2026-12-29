@@ -9,11 +9,12 @@ from functools import partial
 from rnn_clinical_time_series.utils.seed import set_seed, DEFAULT_SEED
 from rnn_clinical_time_series.utils.training_utils import get_device, make_run_name, save_checkpoint
 from rnn_clinical_time_series.training.metrics import metrics_from_predictions
-from rnn_clinical_time_series.data.ecg_recording_loader import load_labels
+from rnn_clinical_time_series.data.ecg_recording_loader import load_labels, LABEL_TO_ID
 from rnn_clinical_time_series.data.ecg_dataset import ECGDataset, collate_fn
 from rnn_clinical_time_series.utils.split import stratified_split, save_ids
 from rnn_clinical_time_series.models.vanilla_rnn import VanillaRNN
 from rnn_clinical_time_series.models.lstm import LSTMClassifier
+from rnn_clinical_time_series.models.lstm_mean_pooling import MeanPoolingLSTMClassifier
 
 ##-- Main --##
 
@@ -30,19 +31,24 @@ def main() -> None:
     save_ids("split_test.txt", X_test)
 
     DOWNSAMPLE_FACTOR = 3 # 300 Hz -> 100 Hz: 3x less compute, QRS still ~10 samples wide
-    MAX_LEN = 250         # samples at 100 Hz = 10 s of signal kept per recording
+    MAX_LEN = 1000        # samples at 100 Hz = 10 s of signal kept per recording
     batch_size = 64
     train_loader = DataLoader(ECGDataset(X_train, labels, downsample_factor=DOWNSAMPLE_FACTOR), batch_size=batch_size, shuffle=True, collate_fn=partial(collate_fn, max_len=MAX_LEN), generator=generator)
     val_loader = DataLoader(ECGDataset(X_val, labels, downsample_factor=DOWNSAMPLE_FACTOR), batch_size=batch_size, shuffle=False, collate_fn=partial(collate_fn, max_len=MAX_LEN))
 
-    model_class = LSTMClassifier  # Use VanillaRNN for the baseline
+    train_targets = torch.tensor([LABEL_TO_ID[labels[record_id]] for record_id in X_train])
+    counts = torch.bincount(train_targets, minlength=4).float()
+    class_weights = counts.sum() / (4 * counts)
+    loss = nn.CrossEntropyLoss(weight=class_weights.to(device))
+
+    model_class = MeanPoolingLSTMClassifier  # Use VanillaRNN for the baseline
     model = model_class(hidden_size=32, num_layers=1)
     epochs = 5
     lr = 3e-4
     optimizer = torch.optim.Adam(model.parameters(), lr=lr)
     run_name = make_run_name(model_name=model.name, hidden_size=model.hidden_size, num_layers=model.num_layers,
                              lr=optimizer.param_groups[0]["lr"], seed=seed)
-    train(model, train_loader, val_loader, epochs=epochs, run_name=run_name, log_dir="runs/many-to-one_RNN", device=device, optimizer=optimizer)
+    train(model, train_loader, val_loader, epochs=epochs, run_name=run_name, log_dir="runs/test", device=device, loss=loss, optimizer=optimizer)
 
 ##-- Train --##
 
@@ -58,6 +64,7 @@ def train(
     device=None,
     eval_every=1,
     checkpoint_every=20,
+    loss = nn.CrossEntropyLoss
 ):
 
 # Initiating run and metrics logged during the training
@@ -70,8 +77,6 @@ def train(
 
     start_epoch = 0
     best_f1 = 0.0
-
-    loss = nn.CrossEntropyLoss()
 
     model.to(device)
 
@@ -133,7 +138,7 @@ def train(
                 best_f1 = m["f1_macro"]
                 save_checkpoint(Path(checkpoint_dir) / f"{run_name}" / "best.pt", model, optimizer, epoch, history, run_name, best_f1)
 
-        # --- Periodic checkpoint (latest state, used to resume) ---
+        # --- Periodic checkpoint ---
         if epoch % checkpoint_every == 0 or epoch == epochs - 1:
             save_checkpoint(Path(checkpoint_dir) / f"{run_name}" / "last.pt", model, optimizer, epoch, history, run_name, best_f1)
 
