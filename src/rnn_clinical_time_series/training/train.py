@@ -38,17 +38,21 @@ def main() -> None:
 
     train_targets = torch.tensor([LABEL_TO_ID[labels[record_id]] for record_id in X_train])
     counts = torch.bincount(train_targets, minlength=4).float()
-    class_weights = counts.sum() / (4 * counts)
+    # Current inverse-frequency weighting
+    full_weights = counts.sum() / (4.0 * counts.clamp(min=1))
+    # 0 = uniform weights, 1 = current full weighting
+    alpha = 0.5
+    class_weights = full_weights.pow(alpha)
     loss = nn.CrossEntropyLoss(weight=class_weights.to(device))
 
     model_class = MeanPoolingLSTMClassifier  # Use VanillaRNN for the baseline
     model = model_class(hidden_size=32, num_layers=1)
-    epochs = 5
+    epochs = 20
     lr = 3e-4
     optimizer = torch.optim.Adam(model.parameters(), lr=lr)
     run_name = make_run_name(model_name=model.name, hidden_size=model.hidden_size, num_layers=model.num_layers,
                              lr=optimizer.param_groups[0]["lr"], seed=seed)
-    train(model, train_loader, val_loader, epochs=epochs, run_name=run_name, log_dir="runs/test", device=device, loss=loss, optimizer=optimizer)
+    train(model, train_loader, val_loader, epochs=epochs, run_name=run_name, log_dir="runs/comparaison", device=device, loss=loss, optimizer=optimizer)
 
 ##-- Train --##
 
